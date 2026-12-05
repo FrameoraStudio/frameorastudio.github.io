@@ -516,7 +516,7 @@ async function submitOrder(){
   var n=$("fName").value.trim(), ph=$("fPhone").value.trim(), ad=$("fAddr").value.trim(), note=$("fNote").value.trim();
   if(!n||!ph||!ad){alert("Please fill in your name, phone and address");return}
   var items=itemsForOrder(), total=pendTotal(), ref=newOrderNo(), anyQr=items.some(function(i){return i.qr});
-  var inv={no:null,saved:false,ref:ref,name:n,phone:ph,address:ad,note:note,items:items,total:total,anyQr:anyQr,date:new Date(),dateText:""};
+  var inv={no:null,saved:false,ref:ref,name:n,phone:ph,address:ad,note:note,items:items,total:total,anyQr:anyQr,date:new Date(),dateText:"",qrStd:CONFIG.qrPrice,payment:"Unpaid",status:"Pending"};
   $("box").innerHTML='<h3>Creating your invoice…</h3><p>Please wait a moment.</p>';
   if(CONFIG.ordersUrl){
     try{
@@ -548,53 +548,54 @@ function showSuccess(inv){
 function wrapLines(ctx,text,maxw){
   var out=[];String(text).split(/\n/).forEach(function(par){var words=par.split(/\s+/),line="";
     words.forEach(function(w){var t=line?line+" "+w:w;if(ctx.measureText(t).width>maxw&&line){out.push(line);line=w}else line=t});out.push(line)});return out}
-function loadImg(src){return new Promise(function(res){var i=new Image();i.onload=function(){res(i)};i.onerror=function(){res(null)};i.src=src})}
+function loadImg(src){return new Promise(function(res){if(!src)return res(null);var i=new Image();i.onload=function(){res(i)};i.onerror=function(){res(null)};i.src=src})}
+/* inv = {no,saved,ref,date|dateText,name,phone,address,note,items:[{name,qty,price,qr}],qrStd,total,payment:"Paid"|"Unpaid",status:"Pending"|...|"Cancelled"} */
 async function drawInvoice(inv){
   var W=1240,H=1754,c=document.createElement("canvas");c.width=W;c.height=H;var x=c.getContext("2d");
-  var FF='"Noto Sans Sinhala","Noto Sans",Arial,sans-serif';
+  var FF='"Noto Sans Sinhala","Noto Sans",Arial,sans-serif',qrStd=inv.qrStd||CONFIG.qrPrice;
   try{await document.fonts.load('700 30px "Noto Sans Sinhala"');await document.fonts.load('400 30px "Noto Sans Sinhala"')}catch(e){}
+  var sub=0;inv.items.forEach(function(it){sub+=it.qty*(it.price+(it.qr?qrStd:0))});
+  var total=inv.total,disc=Math.max(0,sub-total),cancelled=inv.status==="Cancelled",paid=inv.payment==="Paid",label=(inv.saved?"#":"")+inv.no;
   x.fillStyle="#fff";x.fillRect(0,0,W,H);
   var g=x.createLinearGradient(0,0,W,260);g.addColorStop(0,"#F9B91B");g.addColorStop(1,"#ffe38a");x.fillStyle=g;x.fillRect(0,0,W,260);
-  var lg=document.querySelector("header img");var im=lg?await loadImg(lg.src):null;
+  var lg=document.querySelector("header img"),im=await loadImg(window.LOGO_SRC||(lg&&lg.src));
   if(im){x.save();x.beginPath();x.arc(150,130,92,0,7);x.clip();x.drawImage(im,58,38,184,184);x.restore()}
   x.fillStyle="#2b2412";x.textBaseline="alphabetic";
   x.font="700 56px "+FF;x.textAlign="left";x.fillText("Frameora Studio",276,112);
   x.font="400 26px "+FF;x.fillText("Frame Your Memories Forever",278,158);x.fillText("WhatsApp: "+CONFIG.phoneText,278,200);
-  x.textAlign="right";x.font="700 70px "+FF;x.fillText("INVOICE",W-60,116);
-  x.font="700 44px "+FF;x.fillText("#"+inv.no,W-60,186);
-  // bill to / details
+  x.textAlign="right";x.font="700 70px "+FF;x.fillText("INVOICE",W-60,116);x.font="700 44px "+FF;x.fillText(label,W-60,186);
   x.textAlign="left";x.fillStyle="#7a6d4a";x.font="700 22px "+FF;x.fillText("BILL TO",60,330);
-  x.fillStyle="#2b2412";x.font="700 36px "+FF;x.fillText(inv.name,60,376);
-  x.font="400 28px "+FF;x.fillText(inv.phone,60,418);
-  var ay=460;wrapLines(x,inv.address,560).slice(0,4).forEach(function(l){x.fillText(l,60,ay);ay+=38});
-  var d=inv.dateText||inv.date.toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  x.fillStyle="#2b2412";x.font="700 36px "+FF;x.fillText(inv.name,60,376);x.font="400 28px "+FF;x.fillText(inv.phone||"",60,418);
+  var ay=460;wrapLines(x,inv.address||"",560).slice(0,4).forEach(function(l){x.fillText(l,60,ay);ay+=38});
+  var d=inv.dateText||(inv.date||new Date()).toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
   x.textAlign="right";x.fillStyle="#7a6d4a";x.font="700 22px "+FF;x.fillText("INVOICE DATE",W-60,330);
   x.fillStyle="#2b2412";x.font="400 28px "+FF;x.fillText(d,W-60,372);
-  x.fillStyle="#7a6d4a";x.font="700 22px "+FF;x.fillText("ORDER REF",W-60,422);x.fillStyle="#2b2412";x.font="400 28px "+FF;x.fillText(inv.ref,W-60,464);
-  x.strokeStyle="#c0172e";x.lineWidth=4;x.fillStyle="#c0172e";x.font="700 26px "+FF;x.strokeRect(W-250,490,190,50);x.fillText("UNPAID",W-85,526);
-  // table
+  x.fillStyle="#7a6d4a";x.font="700 22px "+FF;x.fillText("ORDER REF",W-60,422);x.fillStyle="#2b2412";x.font="400 28px "+FF;x.fillText(inv.ref||"",W-60,464);
+  var st=cancelled?["CANCELLED","#7a6d4a"]:paid?["PAID","#1b7f3b"]:["UNPAID","#c0172e"];
+  x.strokeStyle=st[1];x.lineWidth=5;x.fillStyle=st[1];x.font="700 28px "+FF;x.textAlign="center";var bw=Math.max(190,x.measureText(st[0]).width+50);
+  x.strokeRect(W-60-bw,490,bw,56);x.fillText(st[0],W-60-bw/2,530);
   var ty=640;x.fillStyle="#2b2412";x.fillRect(60,ty,W-120,62);x.fillStyle="#fff";x.font="700 24px "+FF;
   x.textAlign="left";x.fillText("#",80,ty+40);x.fillText("Description",140,ty+40);
   x.textAlign="right";x.fillText("Qty",760,ty+40);x.fillText("Unit price",960,ty+40);x.fillText("Amount",W-80,ty+40);
   var y=ty+62,k=0;
-  function row(desc,qty,unit,amt,sub){x.fillStyle=k%2?"#fffbea":"#fff";x.fillRect(60,y,W-120,64);x.fillStyle=sub?"#7a6d4a":"#2b2412";x.font=(sub?"400 26px ":"400 28px ")+FF;
-    x.textAlign="left";if(!sub)x.fillText(String(k+1),80,y+42);x.fillText(desc,sub?160:140,y+42);
-    x.textAlign="right";x.fillText(String(qty),760,y+42);x.fillText(fmt(unit),960,y+42);x.fillText(fmt(amt),W-80,y+42);y+=64;if(!sub)k++;else k++}
-  var ci=0;inv.items.forEach(function(it){ci++;
-    x.fillStyle=(y/64|0)%2?"#fffbea":"#fff";row(it.name,it.qty,it.price,it.qty*it.price,false);
-    if(it.qr)row("+ QR Surprise add-on",it.qty,CONFIG.qrPrice,it.qty*CONFIG.qrPrice,true)});
+  function row(desc,qty,unit,amt,subrow){x.fillStyle=k%2?"#fffbea":"#fff";x.fillRect(60,y,W-120,64);x.fillStyle=subrow?"#7a6d4a":"#2b2412";x.font="400 "+(subrow?26:28)+"px "+FF;
+    x.textAlign="left";if(!subrow)x.fillText(String(Math.floor(k/1)+1),80,y+42);x.fillText(desc,subrow?160:140,y+42);
+    x.textAlign="right";x.fillText(String(qty),760,y+42);x.fillText(fmt(unit),960,y+42);x.fillText(fmt(amt),W-80,y+42);y+=64;k++}
+  inv.items.forEach(function(it,n){x.fillStyle="#fff";row(it.name,it.qty,it.price,it.qty*it.price,false);if(it.qr)row("+ QR Surprise add-on",it.qty,qrStd,it.qty*qrStd,true)});
   x.strokeStyle="#f1e3b0";x.lineWidth=2;x.beginPath();x.moveTo(60,y);x.lineTo(W-60,y);x.stroke();
-  // total
-  y+=30;x.fillStyle="#F9B91B";x.fillRect(W-520,y,460,84);x.fillStyle="#2b2412";x.textAlign="left";x.font="700 30px "+FF;x.fillText("Amount due",W-496,y+52);
-  x.textAlign="right";x.font="700 40px "+FF;x.fillText(fmt(inv.total),W-84,y+56);
-  y+=150;
+  y+=30;x.textAlign="left";
+  if(disc>0){x.fillStyle="#2b2412";x.font="400 28px "+FF;x.fillText("Subtotal",W-520,y+30);x.textAlign="right";x.fillText(fmt(sub),W-84,y+30);
+    x.textAlign="left";x.fillStyle="#c0172e";x.font="700 28px "+FF;x.fillText("Discount",W-520,y+78);x.textAlign="right";x.fillText("- "+fmt(disc),W-84,y+78);y+=104}
+  x.fillStyle="#F9B91B";x.fillRect(W-520,y,460,84);x.fillStyle="#2b2412";x.textAlign="left";x.font="700 30px "+FF;x.fillText(paid?"Amount paid":"Amount due",W-496,y+52);
+  x.textAlign="right";x.font="700 40px "+FF;x.fillText(fmt(total),W-84,y+56);y+=150;
   if(inv.note){x.textAlign="left";x.fillStyle="#7a6d4a";x.font="700 22px "+FF;x.fillText("NOTES",60,y);x.fillStyle="#2b2412";x.font="400 26px "+FF;y+=38;wrapLines(x,inv.note,1100).slice(0,3).forEach(function(l){x.fillText(l,60,y);y+=36});y+=24}
-  // payment
-  x.textAlign="left";x.fillStyle="#2b2412";x.font="700 32px "+FF;x.fillText("How to pay",60,y);y+=16;
-  x.fillStyle="#fff6d6";var lines=[];(CONFIG.payment||[]).forEach(function(p){x.font="400 27px "+FF;wrapLines(x,p,1090).forEach(function(l){lines.push(l)})});
-  lines.push("Please send your payment slip on WhatsApp "+CONFIG.phoneText+" with invoice "+(inv.saved?"#":"")+inv.no+".");
-  var bh=lines.length*40+40;x.fillRect(60,y,W-120,bh);x.fillStyle="#2b2412";x.font="400 27px "+FF;var py=y+50;lines.forEach(function(l){x.fillText(l,84,py);py+=40});
-  // footer
+  if(!cancelled){
+    x.textAlign="left";x.fillStyle="#2b2412";x.font="700 32px "+FF;x.fillText(paid?"Payment":"How to pay",60,y);y+=16;
+    var lines=[];
+    if(paid)lines.push("Payment received. Thank you!");
+    else{(CONFIG.payment||[]).forEach(function(p){x.font="400 27px "+FF;wrapLines(x,p,1090).forEach(function(l){lines.push(l)})});
+      lines.push("Please send your payment slip on WhatsApp "+CONFIG.phoneText+" with invoice "+label+".")}
+    x.fillStyle="#fff6d6";var bh=lines.length*40+40;x.fillRect(60,y,W-120,bh);x.fillStyle="#2b2412";x.font="400 27px "+FF;var py=y+50;lines.forEach(function(l){x.fillText(l,84,py);py+=40})}
   x.fillStyle="#F9B91B";x.fillRect(0,H-120,W,120);x.fillStyle="#2b2412";x.textAlign="center";x.font="700 30px "+FF;x.fillText("Thank you for choosing Frameora Studio ❤",W/2,H-64);
   x.font="400 22px "+FF;x.fillText("Frame Your Memories Forever",W/2,H-28);
   return c;
@@ -613,14 +614,15 @@ function canvasToPdf(canvas){
     add("trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n"+xr+"\n%%EOF");
     var out=new Uint8Array(len),p=0;parts.forEach(function(u){out.set(u,p);p+=u.length});res(new Blob([out],{type:"application/pdf"}))})},"image/jpeg",0.93)})
 }
-async function downloadInvoice(btn){
-  if(!LASTINV)return;var old=btn?btn.textContent:"";if(btn){btn.textContent="Preparing PDF…";btn.disabled=true}
-  try{var cv=await drawInvoice(LASTINV),blob=await canvasToPdf(cv),a=document.createElement("a");
-    a.href=URL.createObjectURL(blob);a.download="Frameora-Invoice-"+LASTINV.no+".pdf";document.body.appendChild(a);a.click();
-    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);toast("Invoice downloaded ✓")}
-  catch(e){alert("Sorry, the PDF could not be created. Please take a screenshot of this page.")}
+async function downloadInvoiceFor(inv,btn){
+  if(!inv)return;var old=btn?btn.textContent:"";if(btn){btn.textContent="Preparing PDF…";btn.disabled=true}
+  try{var cv=await drawInvoice(inv),blob=await canvasToPdf(cv),a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);a.download="Frameora-Invoice-"+inv.no+".pdf";document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);if(window.toast)toast("Invoice downloaded ✓")}
+  catch(e){alert("Sorry, the PDF could not be created.")}
   if(btn){btn.textContent=old;btn.disabled=false}
 }
+function downloadInvoice(btn){downloadInvoiceFor(LASTINV,btn)}
 updateCartBtn();
 $("qrp").textContent=fmt(CONFIG.qrPrice);
 function qrPat(id,size){var g=$(id),n=9,c=size/n,h='';for(var i=0;i<n;i++)for(var j=0;j<n;j++){var on,fi=null;
